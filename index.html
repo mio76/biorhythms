@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Біоритми</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    body {
+      font-size: 1.2em;
+      font-family: Arial, sans-serif;
+      text-align: center;         
+      background: linear-gradient(135deg, #2a0a2a, #b400cc);
+      color: #fff;
+      margin: 0;
+    }
+    input, button {     
+      margin: 8px;
+      font-size: 1.2rem;
+      border: none;
+    }
+    button{
+      margin-top: 20px;
+      padding: 10px 20px 13px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #6900cc,  #29005c);
+      color: #fff;
+    }
+    #legend {
+      margin: 10px 0;
+      font-size: 1rem;
+    }
+    #result, #week {
+      max-width: 700px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 12px;
+      margin: 10px auto;  
+    }
+    #result {
+      padding: 15px 5px;
+    }
+    canvas {
+      max-width: 100%;
+      display: block;
+      margin: 0 auto;      /* центрує сам канвас */
+    }
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 12px; /* додає "повітря" */
+    }
+    td {
+      font-size: 1rem; /* більші емодзі */
+      background: rgba(255,255,255,0.2);
+      border-radius: 8px;
+    }
+    th {
+      padding: 5px;
+      font-size: 2.2rem;
+      background: rgba(255,255,255,0.2);
+    }
+    .up, .down, .critical {
+      color: #0a0a2a;    
+      border-radius: 5px; 
+      padding: 5px; 
+      text-align: left;  
+      margin: 5px;
+    }
+    .up { background: #c8f7c5; }
+    .down { background: #f7c5c5; }
+    .critical { background: #fff3b0; } 
+    
+    .emoji-big {
+      font-size: 2.2rem;      
+      padding: 0;
+      margin-left: 5px;  
+    }
+    h1 {
+      font-size: 1.8rem;
+      color: rgb(245, 136, 238);
+      margin: 20px 0 5px;
+    }
+    h3{
+      font-size: 1.2rem;
+    }
+    /* Для вузьких екранів */
+@media (max-width: 768px) {
+  #result, #week {
+    max-width: 100%;   /* дозволяємо займати всю ширину */
+    margin: 10px;      /* але залишаємо по 10px з боків */
+  }
+}
+</style>
+</head>
+<body>
+  <h1>Програма «Біоритми»</h1>
+  <label style="font-size: 0.9rem;">Дата народження: <input type="date" id="birthDate"></label><br>
+  <label style="font-size: 0.9rem;">Дата розрахунку: <input type="date" id="calcDate"></label><br>
+  <button onclick="drawBiorhythms()">Розрахувати</button>
+  
+  <div id="legend">🔴 фізичний 🔵 емоційний 🟢 Інтелектуальний</div>
+  <!-- єдиний канвас -->
+  <canvas id="allCanvas" width="700" height="300"></canvas>
+  
+  <div id="result"></div>
+  <div id="legend">📈 - підйом 📉 - спад ⚠️ - критична точка</div>
+  <div id="week"></div>
+
+<script>
+function daysBetween(d1, d2) {
+  return Math.floor((d2 - d1) / (1000 * 60 * 60 * 24));
+}
+
+function interpretEmoji(value) {
+  if (value > 0.3) return {emoji: "<span class='emoji-big'>📈</span>", cls: "up"};
+  if (value < -0.3) return {emoji: "<span class='emoji-big'>📉</span>", cls: "down"};
+  return {emoji: "<span class='emoji-big'>⚠️</span>", cls: "critical"};
+}
+
+function interpretText(value, name) {
+  if (value > 0.3) return {text: `<b>${name}</b>: підйом, сприятливий період.`, cls: "up"};
+  if (value < -0.3) return {text: `<b>${name}</b>: спад, краще зменшити навантаження.`, cls: "down"};
+  return {text: `<b>${name}</b>: критична точка, можливі коливання.`, cls: "critical"};
+}
+
+function drawAllCanvas(birthDate, calcDate) {
+  const canvas = document.getElementById("allCanvas");
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // фон
+  let gradient = ctx.createLinearGradient(0,0,0,canvas.height);
+  gradient.addColorStop(0,"#0a0a2a");
+  gradient.addColorStop(1,"#1a1a3a");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  const cycles = [
+    { period: 23, color: "rgba(255,80,80,0.9)", label: "Фізичний" }, // Червоний
+    { period: 28, color: "rgba(80,160,255,0.9)", label: "Емоційний" }, // Синій
+    { period: 33, color: "rgba(80,255,120,0.9)", label: "Інтелектуальний" } // Зелений
+  ];
+
+  const daysRange = 7; // 7 днів назад і вперед
+  const centerX = canvas.width/2;
+  const stepX = (canvas.width-40)/(daysRange*2);
+
+  // горизонтальна вісь
+  ctx.strokeStyle = "rgba(255,255,255,0.3)";
+  ctx.beginPath();
+  ctx.moveTo(20, canvas.height/2);
+  ctx.lineTo(canvas.width-20, canvas.height/2);
+  ctx.stroke();
+
+  // вертикальна лінія "сьогодні"
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
+  ctx.beginPath();
+  ctx.moveTo(centerX, 20);
+  ctx.lineTo(centerX, canvas.height-20);
+  ctx.stroke();
+
+  // малюємо три хвилі
+  cycles.forEach(cycle => {
+    ctx.strokeStyle = cycle.color;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = cycle.color;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+
+    for (let i = -daysRange; i <= daysRange; i++) {
+      let d = new Date(calcDate);
+      d.setDate(d.getDate() + i);
+      let dayCount = daysBetween(birthDate, d);
+      let val = Math.sin(2 * Math.PI * dayCount / cycle.period);
+      let x = centerX + i*stepX;
+      let y = canvas.height/2 - val * (canvas.height/2 - 40);
+      if (i === -daysRange) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // точка для сьогодні
+    let todayVal = Math.sin(2 * Math.PI * daysBetween(birthDate, calcDate) / cycle.period);
+    let todayY = canvas.height/2 - todayVal * (canvas.height/2 - 40);
+    ctx.fillStyle = cycle.color;
+    ctx.beginPath();
+    ctx.arc(centerX, todayY, 6, 0, 2*Math.PI);
+    ctx.fill();
+  });
+
+  // підпис
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#fff";
+  ctx.font = "16px Arial";
+  ctx.fillText("Сьогодні", centerX-30, canvas.height-10);
+
+  // шкала часу (дні від -7 до +7)
+  ctx.font = "12px Arial";
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  for (let i = -daysRange; i <= daysRange; i++) {
+    let x = centerX + i*stepX;
+    ctx.fillText(i, x-5, canvas.height-25);
+  }
+}
+
+function drawBiorhythms() {
+  const birthDate = new Date(document.getElementById('birthDate').value);
+  const calcDate = new Date(document.getElementById('calcDate').value);
+  if (!birthDate || !calcDate) return;
+
+  const days = daysBetween(birthDate, calcDate);
+  const cycles = [
+    { period: 23, emoji: "💪 Фізичний" },
+    { period: 28, emoji: "💙 Емоційний" },
+    { period: 33, emoji: "🧠 Інтелектуальний" }
+  ];
+
+  let interpretations = [];
+  cycles.forEach(cycle => {
+    let todayValue = Math.sin(2 * Math.PI * days / cycle.period);
+    interpretations.push(interpretText(todayValue, cycle.emoji));
+  });
+
+  let todayHTML = `<b>Дата розрахунку:</b> ${calcDate.toLocaleDateString()}<br><br>`;
+  interpretations.forEach(i => {
+    todayHTML += `<div class="${i.cls}">${i.text}</div>`;
+  });
+  document.getElementById("result").innerHTML = todayHTML;
+  // прогноз на тиждень
+  let weekHTML = "<h3>Прогноз на тиждень:</h3><table><tr><th style='font-size: 1rem'>Дата</th><th>💪</th><th>💙</th><th>🧠</th></tr>";
+  for (let i = 0; i < 7; i++) {
+    let d = new Date(calcDate);
+    d.setDate(d.getDate() + i);
+    let dayCount = daysBetween(birthDate, d);
+    weekHTML += `<tr><td style="font-size:18px;">${d.toLocaleDateString()}</td>`;
+    cycles.forEach(cycle => {
+      let val = Math.sin(2 * Math.PI * dayCount / cycle.period);
+      let interp = interpretEmoji(val);
+      weekHTML += `<td class="${interp.cls}" style="font-size:32px; padding:5px;">${interp.emoji}</td>`;
+    });
+    weekHTML += "</tr>";
+  }
+  weekHTML += "</table>";
+  document.getElementById("week").innerHTML = weekHTML;
+
+  // Малюємо загальний канвас із трьома хвилями
+  drawAllCanvas(birthDate, calcDate);
+}
+
+/*Встановлення як програма*/
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/biorhythms/sw.js')
+    .then(() => console.log('SW зареєстрований'))
+    .catch(error => console.error('Помилка реєстрації SW:', error));
+}
+</script>
+</body>
+</html>
