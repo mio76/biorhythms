@@ -247,6 +247,19 @@ function drawBiorhythms() {
   drawAllCanvas(birthDate, calcDate);
 }
 
+  // При загрузке страницы восстанавливаем дату рождения
+window.onload = function() {
+  const savedBirth = localStorage.getItem("birthDate");
+  if (savedBirth) {
+    document.getElementById("birthDate").value = savedBirth;
+  }
+};
+
+// Сохраняем дату рождения при изменении
+document.getElementById("birthDate").addEventListener("change", function() {
+  localStorage.setItem("birthDate", this.value);
+});
+
 /*Встановлення як програма*/
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/biorhythms/sw.js')
